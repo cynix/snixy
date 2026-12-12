@@ -18,15 +18,7 @@ builds:
       - linux
     goarch:
       - amd64
-      - arm
       - arm64
-    goarm:
-      - 7
-    ignore:
-      - goos: darwin
-        goarch: arm
-      - goos: freebsd
-        goarch: arm
 
 universal_binaries:
   - replace: true
@@ -39,7 +31,7 @@ archives:
     builds_info:
       owner: root
       group: root
-      mtime: "{{ .CommitTimestamp }}"
+      mtime: "{{ .CommitDate }}"
     wrap_in_directory: false
 
 release:
