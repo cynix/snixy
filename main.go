@@ -27,18 +27,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	var p tcpproxy.Proxy
+	p := newProxy(config)
 	defer p.Close()
-
-	for _, route := range config.Routes {
-		if len(route.SNI) > 0 {
-			for _, sni := range route.SNI {
-				p.AddSNIRoute(route.Listen, sni, tcpproxy.To(route.Dial))
-			}
-		} else {
-			p.AddRoute(route.Listen, tcpproxy.To(route.Dial))
-		}
-	}
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -50,6 +40,20 @@ func main() {
 	}()
 
 	<-sig
+}
+
+func newProxy(config Config) *tcpproxy.Proxy {
+	p := new(tcpproxy.Proxy)
+	for _, route := range config.Routes {
+		if len(route.SNI) > 0 {
+			for _, sni := range route.SNI {
+				p.AddSNIRoute(route.Listen, sni, tcpproxy.To(route.Dial))
+			}
+		} else {
+			p.AddRoute(route.Listen, tcpproxy.To(route.Dial))
+		}
+	}
+	return p
 }
 
 var (
