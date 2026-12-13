@@ -25,7 +25,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	p := newProxy(config)
+	p, err := newProxy(config)
+	if err != nil {
+		log.Fatal(err)
+	}
 	defer p.Close()
 
 	sig := make(chan os.Signal, 1)

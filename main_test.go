@@ -25,12 +25,17 @@ func TestProxyRouting(t *testing.T) {
 
 	const primary = "127.0.0.1:8443"
 	const secondary = "127.0.0.1:9443"
-	p := newProxy(Config{Routes: []Route{
-		{Listen: primary, SNI: []string{"a.example.com", "B.Example.COM"}, Dial: named.Listener.Addr().String()},
+	p, err := newProxy(Config{Routes: []Route{
+		{Listen: primary, SNI: []string{"a.example.com", "B.Example.COM", `/(api|web)[0-9]+\.example\.com/`}, Dial: named.Listener.Addr().String()},
 		{Listen: primary, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, SNI: []string{"a.example.com"}, Dial: fallback.Listener.Addr().String()},
+		{Listen: secondary, SNI: []string{"*.EXAMPLE.com"}, Dial: named.Listener.Addr().String()},
+		{Listen: secondary, SNI: []string{"shadow.example.com"}, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, Dial: plain.Listener.Addr().String()},
 	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	addresses := make(map[string]string)
 	p.ListenFunc = func(network, address string) (net.Listener, error) {
@@ -56,9 +61,12 @@ func TestProxyRouting(t *testing.T) {
 		{"first SNI name", primary, "https", "a.example.com", "named"},
 		{"mixed-case client SNI", primary, "https", "A.Example.COM", "named"},
 		{"mixed-case configured SNI", primary, "https", "b.example.com", "named"},
+		{"regexp SNI substring", primary, "https", "pre-API1.example.com", "named"},
 		{"unmatched SNI", primary, "https", "other.example.com", "fallback"},
 		{"TLS without SNI", primary, "https", "", "fallback"},
 		{"same SNI on another listener", secondary, "https", "a.example.com", "fallback"},
+		{"wildcard SNI", secondary, "https", "Sub.Example.COM", "named"},
+		{"wildcard before exact match", secondary, "https", "shadow.example.com", "named"},
 		{"plain TCP fallback", secondary, "http", "", "plain"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

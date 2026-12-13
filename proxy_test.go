@@ -105,3 +105,38 @@ func TestClientHelloDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestSNIWildcard(t *testing.T) {
+	match, err := compileSNIPattern("www.*.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"www.one.example.com", true},
+		{"www.one.two.example.com", false},
+		{"www..example.com", false},
+		{"other.www.one.example.com", false},
+	} {
+		if got := match.MatchString(tc.name); got != tc.want {
+			t.Errorf("match for %q = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestProxyInvalidSNIPattern(t *testing.T) {
+	for _, pattern := range []string{`/[/`, "*..example.com"} {
+		t.Run(pattern, func(t *testing.T) {
+			_, err := newProxy(Config{Routes: []Route{
+				{Listen: ":8443", Dial: "fallback:443"},
+				{Listen: ":8443", SNI: []string{pattern}, Dial: "named:443"},
+			}})
+			if err == nil {
+				t.Errorf("newProxy accepted invalid SNI pattern %q", pattern)
+			}
+		})
+	}
+}

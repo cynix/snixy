@@ -37,7 +37,10 @@ func (c *Config) Load(filename string) error {
 
 	for _, route := range c.Routes {
 		for _, name := range route.SNI {
-			name = strings.ToLower(name)
+			if _, ok := sniRegexp(name); !ok {
+				name = strings.ToLower(name)
+			}
+
 			key := sniKey{listen: route.Listen, name: name}
 
 			if _, ok := seen[key]; ok {

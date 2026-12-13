@@ -6,10 +6,13 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,35 +21,44 @@ import (
 
 const clientHelloTimeout = 10 * time.Second
 
+type sniRoute struct {
+	match  *regexp.Regexp
+	target tcpproxy.Target
+}
+
 type sniRouter struct {
-	targets  map[string]tcpproxy.Target
+	routes   []sniRoute
 	fallback tcpproxy.Target
 }
 
-func newProxy(config Config) *tcpproxy.Proxy {
+func newProxy(config Config) (*tcpproxy.Proxy, error) {
 	routers := make(map[string]*sniRouter)
 
 	for _, route := range config.Routes {
 		router := routers[route.Listen]
 
 		if router == nil {
-			router = &sniRouter{targets: make(map[string]tcpproxy.Target)}
+			router = new(sniRouter)
 			routers[route.Listen] = router
-		}
-		if router.fallback != nil {
-			continue
 		}
 
 		target := tcpproxy.To(route.Dial)
 
 		if len(route.SNI) == 0 {
-			router.fallback = target
+			if router.fallback == nil {
+				router.fallback = target
+			}
 			continue
 		}
 
-		for _, name := range route.SNI {
-			if name := strings.ToLower(name); router.targets[name] == nil {
-				router.targets[name] = target
+		for _, pattern := range route.SNI {
+			match, err := compileSNIPattern(pattern)
+			if err != nil {
+				return nil, fmt.Errorf("invalid SNI pattern %q on listener %q: %w", pattern, route.Listen, err)
+			}
+
+			if router.fallback == nil {
+				router.routes = append(router.routes, sniRoute{match: match, target: target})
 			}
 		}
 	}
@@ -54,14 +66,48 @@ func newProxy(config Config) *tcpproxy.Proxy {
 	p := new(tcpproxy.Proxy)
 
 	for listen, router := range routers {
-		if len(router.targets) == 0 {
+		if len(router.routes) == 0 {
 			p.AddRoute(listen, router.fallback)
 		} else {
 			p.AddRoute(listen, router)
 		}
 	}
 
-	return p
+	return p, nil
+}
+
+func sniRegexp(pattern string) (string, bool) {
+	if len(pattern) >= 2 && pattern[0] == '/' && pattern[len(pattern)-1] == '/' {
+		return pattern[1 : len(pattern)-1], true
+	}
+
+	return "", false
+}
+
+func compileSNIPattern(pattern string) (*regexp.Regexp, error) {
+	if expr, ok := sniRegexp(pattern); ok {
+		return regexp.Compile(expr)
+	}
+
+	name := strings.ToLower(pattern)
+	labels := strings.Split(name, ".")
+
+	if !slices.Contains(labels, "*") {
+		return regexp.Compile("^" + regexp.QuoteMeta(name) + "$")
+	}
+
+	for i, label := range labels {
+		switch label {
+		case "*":
+			labels[i] = `[^.]+`
+		case "":
+			return nil, errors.New("wildcard pattern has an empty DNS label")
+		default:
+			labels[i] = regexp.QuoteMeta(label)
+		}
+	}
+
+	return regexp.Compile("^" + strings.Join(labels, `\.`) + "$")
 }
 
 func (r *sniRouter) HandleConn(conn net.Conn) {
@@ -80,9 +126,16 @@ func (r *sniRouter) HandleConn(conn net.Conn) {
 	}
 
 	target := r.fallback
-	if match := r.targets[strings.ToLower(name)]; name != "" && match != nil {
-		target = match
+
+	if name := strings.ToLower(name); name != "" {
+		for _, route := range r.routes {
+			if route.match.MatchString(name) {
+				target = route.target
+				break
+			}
+		}
 	}
+
 	if target == nil {
 		log.Printf("snixy: no routes matched conn %v/%v; closing", conn.RemoteAddr(), conn.LocalAddr())
 		conn.Close()
