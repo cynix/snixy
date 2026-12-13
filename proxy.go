@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
@@ -31,7 +32,9 @@ type sniRouter struct {
 	fallback tcpproxy.Target
 }
 
-func newProxy(config Config) (*tcpproxy.Proxy, error) {
+type dialContextFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+func newProxy(config Config, tailnetDialers map[string]dialContextFunc) (*tcpproxy.Proxy, error) {
 	routers := make(map[string]*sniRouter)
 
 	for _, route := range config.Routes {
@@ -45,6 +48,16 @@ func newProxy(config Config) (*tcpproxy.Proxy, error) {
 		target := tcpproxy.To(route.Dial)
 		if route.Proxy {
 			target.ProxyProtocolVersion = 1
+		}
+
+		if route.Tailnet != "" {
+			dial := tailnetDialers[route.Tailnet]
+
+			if dial == nil {
+				return nil, fmt.Errorf("unknown tailnet %q for route to %q", route.Tailnet, route.Dial)
+			}
+
+			target.DialContext = dial
 		}
 
 		if len(route.SNI) == 0 {

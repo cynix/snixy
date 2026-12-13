@@ -9,14 +9,21 @@ import (
 )
 
 type Route struct {
-	Listen string
-	SNI    []string
-	Dial   string
-	Proxy  bool
+	Listen  string
+	SNI     []string
+	Dial    string
+	Proxy   bool
+	Tailnet string
+}
+
+type TailnetConfig struct {
+	Hostname string
+	AuthKey  string `yaml:"auth_key"`
 }
 
 type Config struct {
-	Routes []Route
+	Tailnets map[string]TailnetConfig
+	Routes   []Route
 }
 
 func (c *Config) Load(filename string) error {

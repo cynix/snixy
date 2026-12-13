@@ -13,6 +13,13 @@ import (
 func TestConfigLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "snixy.yaml")
 	const contents = `---
+tailnets:
+  home: {}
+  work:
+    hostname: edge-work
+    auth_key: env:SNIXY_WORK_KEY
+  lab:
+    auth_key: file:$CREDENTIALS_DIRECTORY/lab.key
 routes:
   - listen: :8443
     sni:
@@ -24,6 +31,7 @@ routes:
   - listen: :8443
     dial: fallback:443
     proxy: true
+    tailnet: work
   - listen: 127.0.0.1:9000
     sni: []
     dial: plain:9000
@@ -39,11 +47,20 @@ routes:
 
 	want := []Route{
 		{Listen: ":8443", SNI: []string{"a.example.com", "b.example.com", `/^\d+\.example\.com$/`, `/^\D+\.example\.com$/`}, Dial: "named:443"},
-		{Listen: ":8443", Dial: "fallback:443", Proxy: true},
+		{Listen: ":8443", Dial: "fallback:443", Proxy: true, Tailnet: "work"},
 		{Listen: "127.0.0.1:9000", SNI: []string{}, Dial: "plain:9000"},
 	}
 	if !reflect.DeepEqual(config.Routes, want) {
 		t.Errorf("routes = %#v, want %#v", config.Routes, want)
+	}
+
+	wantTailnets := map[string]TailnetConfig{
+		"home": {},
+		"work": {Hostname: "edge-work", AuthKey: "env:SNIXY_WORK_KEY"},
+		"lab":  {AuthKey: "file:$CREDENTIALS_DIRECTORY/lab.key"},
+	}
+	if !reflect.DeepEqual(config.Tailnets, wantTailnets) {
+		t.Errorf("tailnets = %#v, want %#v", config.Tailnets, wantTailnets)
 	}
 }
 

@@ -25,22 +25,55 @@ func main() {
 		log.Fatal(err)
 	}
 
-	p, err := newProxy(config)
-	if err != nil {
+	if err := run(config); err != nil {
 		log.Fatal(err)
 	}
-	defer p.Close()
+}
+
+func run(config Config) error {
+	nodes, err := newTailnetNodes(config.Tailnets)
+	if err != nil {
+		return err
+	}
+
+	dialers := make(map[string]dialContextFunc, len(nodes))
+
+	for name, node := range nodes {
+		dialers[name] = tailnetDialer(node)
+	}
+
+	p, err := newProxy(config, dialers)
+	if err != nil {
+		return err
+	}
+
+	for name, node := range nodes {
+		if err := node.Start(); err != nil {
+			return fmt.Errorf("start tailnet %q: %w", name, err)
+		}
+		defer node.Close()
+	}
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
 
+	if err := p.Start(); err != nil {
+		return err
+	}
+	defer p.Close()
+
+	stopped := make(chan error, 1)
 	go func() {
-		if err := p.Run(); err != nil {
-			log.Fatal(err)
-		}
+		stopped <- p.Wait()
 	}()
 
-	<-sig
+	select {
+	case err := <-stopped:
+		return err
+	case <-sig:
+		return nil
+	}
 }
 
 var (

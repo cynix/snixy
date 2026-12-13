@@ -133,10 +133,19 @@ func TestProxyInvalidSNIPattern(t *testing.T) {
 			_, err := newProxy(Config{Routes: []Route{
 				{Listen: ":8443", Dial: "fallback:443"},
 				{Listen: ":8443", SNI: []string{pattern}, Dial: "named:443"},
-			}})
+			}}, nil)
 			if err == nil {
 				t.Errorf("newProxy accepted invalid SNI pattern %q", pattern)
 			}
 		})
+	}
+}
+
+func TestProxyUnknownTailnet(t *testing.T) {
+	_, err := newProxy(Config{Routes: []Route{
+		{Listen: ":8443", Dial: "caddy:443", Tailnet: "missing"},
+	}}, nil)
+	if err == nil {
+		t.Fatal("newProxy accepted a route referencing an unknown tailnet")
 	}
 }

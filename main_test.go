@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -26,14 +27,32 @@ func TestProxyRouting(t *testing.T) {
 
 	const primary = "127.0.0.1:8443"
 	const secondary = "127.0.0.1:9443"
+	const tailnetBackend = "caddy.invalid:443"
+
+	dialBackend := func(addr string) dialContextFunc {
+		return func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address != tailnetBackend {
+				return nil, fmt.Errorf("unexpected tailnet destination %q", address)
+			}
+
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, network, addr)
+		}
+	}
+
 	p, err := newProxy(Config{Routes: []Route{
 		{Listen: primary, SNI: []string{"a.example.com", "B.Example.COM", `/(api|web)[0-9]+\.example\.com/`}, Dial: named.Listener.Addr().String()},
+		{Listen: primary, SNI: []string{"home.example.com"}, Dial: tailnetBackend, Tailnet: "home"},
+		{Listen: primary, SNI: []string{"work.example.com"}, Dial: tailnetBackend, Tailnet: "work"},
 		{Listen: primary, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, SNI: []string{"a.example.com"}, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, SNI: []string{"*.EXAMPLE.com"}, Dial: named.Listener.Addr().String()},
 		{Listen: secondary, SNI: []string{"shadow.example.com"}, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, Dial: plain.Listener.Addr().String()},
-	}})
+	}}, map[string]dialContextFunc{
+		"home": dialBackend(named.Listener.Addr().String()),
+		"work": dialBackend(fallback.Listener.Addr().String()),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +82,8 @@ func TestProxyRouting(t *testing.T) {
 		{"mixed-case client SNI", primary, "https", "A.Example.COM", "named"},
 		{"mixed-case configured SNI", primary, "https", "b.example.com", "named"},
 		{"regexp SNI substring", primary, "https", "pre-API1.example.com", "named"},
+		{"home tailnet", primary, "https", "home.example.com", "named"},
+		{"work tailnet", primary, "https", "work.example.com", "fallback"},
 		{"unmatched SNI", primary, "https", "other.example.com", "fallback"},
 		{"TLS without SNI", primary, "https", "", "fallback"},
 		{"same SNI on another listener", secondary, "https", "a.example.com", "fallback"},
@@ -99,10 +120,20 @@ func TestProxyProtocol(t *testing.T) {
 	defer backend.Close()
 
 	const listen = "127.0.0.1:0"
+	const tailnetBackend = "caddy.invalid:443"
+	dialTailnet := func(ctx context.Context, network, address string) (net.Conn, error) {
+		if network != "tcp" || address != tailnetBackend {
+			return nil, fmt.Errorf("unexpected tailnet dial to %s %s", network, address)
+		}
+
+		var dialer net.Dialer
+		return dialer.DialContext(ctx, network, backend.Addr().String())
+	}
+
 	p, err := newProxy(Config{Routes: []Route{
 		{Listen: listen, SNI: []string{"example.com"}, Dial: backend.Addr().String()},
-		{Listen: listen, Dial: backend.Addr().String(), Proxy: true},
-	}})
+		{Listen: listen, Dial: tailnetBackend, Proxy: true, Tailnet: "work"},
+	}}, map[string]dialContextFunc{"work": dialTailnet})
 	if err != nil {
 		t.Fatal(err)
 	}
