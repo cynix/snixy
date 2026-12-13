@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 )
@@ -24,6 +26,26 @@ func (c *Config) Load(filename string) error {
 
 	if err = yaml.Unmarshal(b, c); err != nil {
 		return err
+	}
+
+	type sniKey struct {
+		listen string
+		name   string
+	}
+
+	seen := make(map[sniKey]struct{})
+
+	for _, route := range c.Routes {
+		for _, name := range route.SNI {
+			name = strings.ToLower(name)
+			key := sniKey{listen: route.Listen, name: name}
+
+			if _, ok := seen[key]; ok {
+				return fmt.Errorf("duplicate SNI name %q on listener %q", name, route.Listen)
+			}
+
+			seen[key] = struct{}{}
+		}
 	}
 
 	return nil

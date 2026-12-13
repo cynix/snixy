@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +61,44 @@ func TestConfigInvalid(t *testing.T) {
 	var config Config
 	if err := config.Load(path); err == nil {
 		t.Error("Load() succeeded with malformed YAML")
+	}
+}
+
+func TestConfigDuplicate(t *testing.T) {
+	const contents = `---
+routes:
+  - listen: :8443
+    sni: [Example.COM]
+    dial: first:443
+  - listen: %s
+    sni: [%s]
+    dial: second:443
+`
+	for _, tc := range []struct {
+		name, listen, sni string
+		wantError         bool
+	}{
+		{"exact duplicate on the same listener", ":8443", "Example.COM", true},
+		{"case collision on the same listener", ":8443", "example.com", true},
+		{"case variants on separate listeners", ":9443", "example.com", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "snixy.yaml")
+			if err := os.WriteFile(path, fmt.Appendf(nil, contents, tc.listen, tc.sni), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			var config Config
+			err := config.Load(path)
+
+			if tc.wantError {
+				const want = `duplicate SNI name "example.com" on listener ":8443"`
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("Load() error = %v, want %q", err, want)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

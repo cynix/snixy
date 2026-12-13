@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/inetaf/tcpproxy"
@@ -44,7 +45,7 @@ func newProxy(config Config) *tcpproxy.Proxy {
 		}
 
 		for _, name := range route.SNI {
-			if router.targets[name] == nil {
+			if name := strings.ToLower(name); router.targets[name] == nil {
 				router.targets[name] = target
 			}
 		}
@@ -79,8 +80,8 @@ func (r *sniRouter) HandleConn(conn net.Conn) {
 	}
 
 	target := r.fallback
-	if name != "" && r.targets[name] != nil {
-		target = r.targets[name]
+	if match := r.targets[strings.ToLower(name)]; name != "" && match != nil {
+		target = match
 	}
 	if target == nil {
 		log.Printf("snixy: no routes matched conn %v/%v; closing", conn.RemoteAddr(), conn.LocalAddr())

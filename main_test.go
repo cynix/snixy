@@ -26,7 +26,7 @@ func TestProxyRouting(t *testing.T) {
 	const primary = "127.0.0.1:8443"
 	const secondary = "127.0.0.1:9443"
 	p := newProxy(Config{Routes: []Route{
-		{Listen: primary, SNI: []string{"a.example.com", "b.example.com"}, Dial: named.Listener.Addr().String()},
+		{Listen: primary, SNI: []string{"a.example.com", "B.Example.COM"}, Dial: named.Listener.Addr().String()},
 		{Listen: primary, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, SNI: []string{"a.example.com"}, Dial: fallback.Listener.Addr().String()},
 		{Listen: secondary, Dial: plain.Listener.Addr().String()},
@@ -54,7 +54,8 @@ func TestProxyRouting(t *testing.T) {
 		name, listen, scheme, sni, want string
 	}{
 		{"first SNI name", primary, "https", "a.example.com", "named"},
-		{"second SNI name", primary, "https", "b.example.com", "named"},
+		{"mixed-case client SNI", primary, "https", "A.Example.COM", "named"},
+		{"mixed-case configured SNI", primary, "https", "b.example.com", "named"},
 		{"unmatched SNI", primary, "https", "other.example.com", "fallback"},
 		{"TLS without SNI", primary, "https", "", "fallback"},
 		{"same SNI on another listener", secondary, "https", "a.example.com", "fallback"},
