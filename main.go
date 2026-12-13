@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-
-	"github.com/inetaf/tcpproxy"
 )
 
 func main() {
@@ -16,7 +14,7 @@ func main() {
 	cf := flag.String("config", "/usr/local/etc/snixy.yaml", "config  file")
 	flag.Parse()
 
-	if (*version) {
+	if *version {
 		fmt.Println(Version)
 		return
 	}
@@ -40,20 +38,6 @@ func main() {
 	}()
 
 	<-sig
-}
-
-func newProxy(config Config) *tcpproxy.Proxy {
-	p := new(tcpproxy.Proxy)
-	for _, route := range config.Routes {
-		if len(route.SNI) > 0 {
-			for _, sni := range route.SNI {
-				p.AddSNIRoute(route.Listen, sni, tcpproxy.To(route.Dial))
-			}
-		} else {
-			p.AddRoute(route.Listen, tcpproxy.To(route.Dial))
-		}
-	}
-	return p
 }
 
 var (

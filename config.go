@@ -8,8 +8,8 @@ import (
 
 type Route struct {
 	Listen string
-	SNI []string
-	Dial string
+	SNI    []string
+	Dial   string
 }
 
 type Config struct {
