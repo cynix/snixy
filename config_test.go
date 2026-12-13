@@ -23,6 +23,7 @@ routes:
     dial: named:443
   - listen: :8443
     dial: fallback:443
+    proxy: true
   - listen: 127.0.0.1:9000
     sni: []
     dial: plain:9000
@@ -38,7 +39,7 @@ routes:
 
 	want := []Route{
 		{Listen: ":8443", SNI: []string{"a.example.com", "b.example.com", `/^\d+\.example\.com$/`, `/^\D+\.example\.com$/`}, Dial: "named:443"},
-		{Listen: ":8443", Dial: "fallback:443"},
+		{Listen: ":8443", Dial: "fallback:443", Proxy: true},
 		{Listen: "127.0.0.1:9000", SNI: []string{}, Dial: "plain:9000"},
 	}
 	if !reflect.DeepEqual(config.Routes, want) {

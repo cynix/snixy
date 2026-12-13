@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -87,5 +88,74 @@ func TestProxyRouting(t *testing.T) {
 				t.Errorf("backend = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProxyProtocol(t *testing.T) {
+	backend, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+
+	const listen = "127.0.0.1:0"
+	p, err := newProxy(Config{Routes: []Route{
+		{Listen: listen, SNI: []string{"example.com"}, Dial: backend.Addr().String()},
+		{Listen: listen, Dial: backend.Addr().String(), Proxy: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var addr string
+	p.ListenFunc = func(network, address string) (net.Listener, error) {
+		ln, err := net.Listen(network, address)
+		if err == nil {
+			addr = ln.Addr().String()
+		}
+		return ln, err
+	}
+
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	client, err := net.DialTimeout("tcp4", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	const payload = "GET / HTTP/1.0\r\n\r\n"
+	if _, err := io.WriteString(client, payload); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	if err := backend.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := backend.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	src := client.LocalAddr().(*net.TCPAddr)
+	dst := client.RemoteAddr().(*net.TCPAddr)
+	want := fmt.Sprintf("PROXY TCP4 %s %s %d %d\r\n%s", src.IP, dst.IP, src.Port, dst.Port, payload)
+	got := make([]byte, len(want))
+
+	if _, err := io.ReadFull(conn, got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("backend received %q, want %q", got, want)
 	}
 }

@@ -43,6 +43,9 @@ func newProxy(config Config) (*tcpproxy.Proxy, error) {
 		}
 
 		target := tcpproxy.To(route.Dial)
+		if route.Proxy {
+			target.ProxyProtocolVersion = 1
+		}
 
 		if len(route.SNI) == 0 {
 			if router.fallback == nil {

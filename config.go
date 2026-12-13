@@ -12,6 +12,7 @@ type Route struct {
 	Listen string
 	SNI    []string
 	Dial   string
+	Proxy  bool
 }
 
 type Config struct {
