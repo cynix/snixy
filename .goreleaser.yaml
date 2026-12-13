@@ -1,6 +1,10 @@
 version: 2
 project_name: snixy
 
+before:
+  hooks:
+    - go test ./...
+
 builds:
   - env:
       - CGO_ENABLED=0
